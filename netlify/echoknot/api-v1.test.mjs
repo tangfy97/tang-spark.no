@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { beforeEach, test } from "node:test";
-import { createApiHandler } from "./api-v1.mjs";
+import { createApiHandler, validateEnrichInput } from "./api-v1.mjs";
 import { premiumFromTransaction, verifyPremiumTransaction, PREMIUM_PRODUCT_ID, BUNDLE_ID } from "./entitlement.mjs";
 import { resetJwksCacheForTests } from "./jwt.mjs";
 import { localDay } from "./quota.mjs";
@@ -226,4 +226,23 @@ test("sanitizing drops output without a translation, and an unknown origin", () 
   assert.equal(sanitizeEnrichResult(null), null);
   assert.equal(sanitizeEnrichResult({ translation: "bike", etymology: "Unknown" }).etymology, "");
   assert.equal(sanitizeEnrichResult({ translation: "bike", etymology: "Middle Dutch" }).etymology, "Middle Dutch");
+});
+
+test("enrich accepts basic and full detail, and rejects anything else", () => {
+  assert.equal(validateEnrichInput(enrichBody).input.detail, "full");
+  assert.equal(validateEnrichInput({ ...enrichBody, detail: "basic" }).input.detail, "basic");
+  assert.equal(validateEnrichInput({ ...enrichBody, detail: "everything" }).ok, false);
+});
+
+test("the basic prompt asks only for the meaning, an example and the dictionary form", () => {
+  const prompt = buildEnrichPrompt({ ...enrichBody, word: "AUtO", detail: "basic" });
+  assert.match(prompt, /lemma/);
+  assert.doesNotMatch(prompt, /etymology|synonyms|paradigm/);
+  assert.match(buildEnrichPrompt(enrichBody), /etymology/);
+});
+
+test("the sanitized result keeps the lemma", () => {
+  const result = sanitizeEnrichResult({ lemma: " auto ", translation: "car", grammar: { partOfSpeech: "noun", article: "de" } });
+  assert.equal(result.lemma, "auto");
+  assert.equal(result.grammar.article, "de");
 });

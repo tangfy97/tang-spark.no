@@ -2,7 +2,9 @@
 // live here.
 //
 //   GET  /echoknot/api/v1/quota
-//   POST /echoknot/api/v1/enrich  { word, language, learnerLocale, level }
+//   POST /echoknot/api/v1/enrich  { word, language, learnerLocale, level, detail? }
+//        detail "basic": meaning, part of speech, article and one example, fast, for capture.
+//        detail "full" (default): everything, including grammar forms, phrases and origin.
 //   POST /echoknot/api/v1/echo    { words[3-8], language, learnerLocale, level, sentences }
 //
 // Headers: Authorization: Bearer <Firebase ID token>   (required)
@@ -41,7 +43,9 @@ export const validateEnrichInput = (body) => {
   if (problem) return { ok: false, message: problem };
   const word = cleanWord(body.word);
   if (!word || word.length > MAX_WORD_CHARS) return { ok: false, message: `Enter a word of 1 to ${MAX_WORD_CHARS} characters.` };
-  return { ok: true, input: { word, language: body.language, learnerLocale: body.learnerLocale, level: body.level } };
+  const detail = body.detail ?? "full";
+  if (detail !== "basic" && detail !== "full") return { ok: false, message: "Unsupported detail." };
+  return { ok: true, input: { word, language: body.language, learnerLocale: body.learnerLocale, level: body.level, detail } };
 };
 
 export const validateEchoInput = (body) => {
