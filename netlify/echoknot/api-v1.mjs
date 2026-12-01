@@ -62,7 +62,7 @@ const OPERATIONS = {
   enrich: {
     validate: validateEnrichInput,
     prompt: buildEnrichPrompt,
-    temperature: 0.4,
+    temperature: 0.2,
     sanitize: sanitizeEnrichResult,
     respond: (result) => ({ result }),
   },
