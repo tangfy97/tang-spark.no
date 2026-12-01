@@ -182,57 +182,61 @@
           </details></div></section>
 <section id="privacy" class="part rule grid cols"><h2 class="cond">Echoknot 隐私政策</h2><div class="doc"><p>
             <strong>
-              Echoknot v1.3 默认采用本地优先架构。TangSpark 不会建立通用广告画像，核心使用流程也不要求你创建账号。
+              Echoknot 把你的词结保存在你的 iPhone 上。只有下面这些情况会有数据离开设备。
+              没有广告、没有跟踪、没有统计分析，也不出售或共享你的数据。
             </strong>
           </p>
-          <p class="meta">最近更新：2026 年 4 月 23 日</p>
+          <p class="meta">更新日期：2026 年 12 月 1 日（Echoknot 2.0）</p>
 
-          <h3>应用会在设备本地存储什么</h3>
+          <h3>保存在你的 iPhone 上</h3>
           <ul class="list">
-            <li>你创建的 knot，包括词条、释义、可选例句/语境、标签，以及你保存下来的 AI 扩展内容。</li>
-            <li>保存的 Echo、收藏 Echo、连续记录、引导状态、外观设置、语言设置，以及每日 AI 计数。</li>
-            <li>本地快照会以设备持有密钥进行加密存储，并带有分层恢复存储以提高可靠性。</li>
-            <li>支持导出 JSON 与 PDF，便于你自行备份或迁移。</li>
+            <li>你的词结（单词、释义、例句、在哪里遇到它、标签、语法）、故事和设置保存在 iPhone 上的数据库里，受 iOS 文件加密保护。</li>
+            <li>你可以在设置里把它们导出为 JSON 或 PDF、重新导入，或全部删除。</li>
           </ul>
 
-          <h3>数据何时离开你的设备</h3>
+          <h3>AI 功能</h3>
           <ul class="list">
-            <li>AI 仅在你主动触发时运行。</li>
-            <li>仅会把完成当前自动补全、详情刷新或 Echo 生成所需的文本通过 HTTPS 发送到 Echoknot AI 后端；后端使用 Alibaba Cloud DashScope/Qwen。</li>
-            <li>某些配置下，为了路由到正确的提供方端点，可能会触发轻量的地区解析请求。</li>
-            <li>TangSpark 不会基于这些请求为你建立定向广告画像。</li>
+            <li>只有在你允许之后（首次启动时，或在“设置 → AI”中），AI 才会帮你补全词结和写故事。你可以随时关闭。</li>
+            <li>使用 AI 时，App 会把单词、你在学的语言、你的水平和 App 语言发送到 Echoknot 的服务器（tang-spark.no），由服务器请求阿里云的通义千问模型并返回结果。你的笔记、标签和故事不会被发送。</li>
+            <li>为了公平计算每日 AI 次数，每次安装都会匿名登录 Firebase Authentication：一个随机 ID，不含姓名或邮箱。服务器按 ID 和日期记录 AI 请求次数。</li>
+            <li>App 通过 Firebase App Check 使用 Apple 的 App Attest，证明请求来自正版 App。开通 Premium 后，App 会发送 App Store 订阅凭证，以便服务器使用 Premium 额度。</li>
           </ul>
 
-          <h3>可选 Premium 备份与账号流程</h3>
+          <h3>Premium 备份</h3>
           <ul class="list">
-            <li>免费/本地模式不要求登录。</li>
-            <li>若 Premium 已生效，你可以选择使用 Apple 登录并启用可选云备份与同步。</li>
-            <li>该备份流程会使用 Apple 认证身份，以及存储/恢复应用状态所需的后端服务。</li>
-            <li>云备份是可选功能，不会对所有用户自动开启。</li>
+            <li>开通 Premium 后，你可以用 Apple 登录，把词结库备份到 Google Firebase Cloud Firestore；如果 Apple 提供了你的姓名和邮箱，也会一并保存。</li>
+            <li>只有在你以 Premium 身份登录时才会备份。</li>
           </ul>
 
-          <h3>面向欧盟/欧洲经济区/英国用户</h3>
+          <h3>删除你的数据</h3>
+          <ul class="list">
+            <li>“设置 → 备份 → 删除账户”会删除你的云端备份和账户，并撤销 Echoknot 的“通过 Apple 登录”授权。iPhone 上的词结会保留，直到你自己删除。</li>
+            <li>“设置 → 你的数据 → 删除所有词结和故事”会从 iPhone 中删除它们；如果你已登录，也会从备份中删除。</li>
+          </ul>
+
+          <h3>使用的服务</h3>
+          <ul class="list">
+            <li>Netlify 上的 Echoknot 服务器（tang-spark.no）：AI 请求和每日次数。</li>
+            <li>阿里云百炼（通义千问）：释义、例句和故事。</li>
+            <li>Google Firebase：匿名登录和 Apple 登录、App Check、Premium 备份。</li>
+            <li>Apple：App Store 购买、通过 Apple 登录、App Attest。</li>
+          </ul>
+
+          <h3>欧盟、欧洲经济区和英国用户</h3>
           <p>
-            根据 GDPR 与 UK GDPR，用户通常享有访问、更正、删除、限制处理、可携带、反对处理及投诉等权利。
-            因为常规使用默认是本地优先，许多数据控制能力都可以直接通过应用内编辑、导出、重置或关闭可选云备份来完成。
+            根据 GDPR 和英国 GDPR，你有权访问、更正、删除、限制处理、携带你的数据，有权反对处理，并可向监管机构投诉。
+            这些权利大多可以直接在 App 里行使：编辑、导出、删除、关闭 AI 或删除账户。
           </p>
 
-          <h3>面向美国用户</h3>
+          <h3>美国用户</h3>
           <p>
-            美国部分州（含加州）隐私法律通常提供知情、删除、更正以及拒绝出售/共享个人信息等权利。
-            Echoknot 在常规使用流程中不出售个人信息，也不以定向广告为目的共享应用内容。
+            美国各州隐私法（包括加州）可能赋予你知情、更正、删除个人信息以及拒绝出售或共享的权利。
+            Echoknot 不出售个人信息，也不为定向广告共享个人信息。
           </p>
 
-          <h3>儿童与敏感内容</h3>
+          <h3>隐私请求</h3>
           <p>
-            Echoknot 是语言学习产品。请不要把高敏感个人信息、支付信息、健康记录或其他秘密信息输入到 knot 内容中。
-            AI 功能也不适用于受监管或高风险场景。
-          </p>
-
-          <h3>隐私请求方式</h3>
-          <p>
-            请发送邮件至 <a href="mailto:hello@tang-spark.no">hello@tang-spark.no</a>，并附上：
-            所在地区（欧盟/英国或美国）、设备型号、iOS 版本与 App 版本。
+            请联系 <a href="mailto:hello@tang-spark.no">hello@tang-spark.no</a>，并注明你所在地区、设备型号、iOS 版本和 App 版本。
           </p></div></section>
 <section id="terms" class="part rule grid cols"><h2 class="cond">Echoknot 服务条款</h2><div class="doc"><p class="meta">生效日期：2026 年 4 月 23 日</p>
 
