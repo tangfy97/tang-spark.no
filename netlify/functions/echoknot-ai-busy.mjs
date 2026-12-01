@@ -1,4 +1,4 @@
-import { busyResponse } from "../echoknot/proxy-core.mjs";
+import { busyResponse } from "../echoknot/shared.mjs";
 
 export default async () => busyResponse();
 
