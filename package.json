@@ -5,6 +5,7 @@
     "test": "node --test netlify/echoknot/"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@netlify/blobs": "^11.1.12"
   }
 }
