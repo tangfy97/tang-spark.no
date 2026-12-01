@@ -221,7 +221,9 @@ test("an unsigned or self-signed transaction is not Premium", async () => {
   assert.deepEqual(await verifyPremiumTransaction("", NOW_MS), { premium: false, reason: "missing" });
 });
 
-test("sanitizing drops output without a translation", () => {
+test("sanitizing drops output without a translation, and an unknown origin", () => {
   assert.equal(sanitizeEnrichResult({ sampleUsage: "x" }), null);
   assert.equal(sanitizeEnrichResult(null), null);
+  assert.equal(sanitizeEnrichResult({ translation: "bike", etymology: "Unknown" }).etymology, "");
+  assert.equal(sanitizeEnrichResult({ translation: "bike", etymology: "Middle Dutch" }).etymology, "Middle Dutch");
 });
