@@ -2,7 +2,7 @@
   "name": "tang-spark-site",
   "private": true,
   "scripts": {
-    "test": "node --test netlify/echoknot/"
+    "test": "node --test netlify/echoknot/*.test.mjs"
   },
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0",

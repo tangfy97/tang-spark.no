@@ -7,15 +7,17 @@
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 <link rel="stylesheet" href="./styles.css">
 </head>
-<body><div class="wrap">
+<body class="home-page"><a class="skip-link" href="#main">Skip to content</a><div class="wrap">
 <header><a class="mark" href="./index.html">TangSpark</a><nav><a href="#apps">Apps</a><a href="#studio">Studio</a><a href="mailto:hello@tang-spark.no">Support</a></nav></header>
+<main id="main" tabindex="-1">
 <div class="wordmark" aria-hidden="true">TangSpark</div>
 <section class="grid poster">
   <div class="block"><h1 class="cond">Small, quiet apps for the Mac and iPhone.</h1>
   <p>Made in Norway. Each one does a single everyday job well, works offline where it can, and keeps your data on your device.</p></div>
-  <div class="facts"><div><span>Apps</span><span>8</span></div><div><span>Platforms</span><span>macOS, iOS</span></div><div><span>Trackers</span><span>0</span></div><div><span>Contact</span><a href="mailto:hello@tang-spark.no">hello@tang-spark.no</a></div></div>
+  <div class="facts"><div><span>Apps</span><span>8</span></div><div><span>Trackers</span><span>0</span></div></div>
 </section>
-<section id="apps" class="part rule grid apps">
+<section id="apps" class="part rule grid apps" aria-labelledby="apps-heading">
+  <h2 id="apps-heading" class="visually-hidden">Apps</h2>
   <article class="app"><div class="n">01</div><h3 class="cond"><img src="img/kvikkshot-icon.png" alt="">Kvikkshot</h3><div class="label">macOS · Free</div>
     <p>Screenshots from video in a blink, and one image to share them.</p><a class="shot" href="./kvikkshot.html"><img src="img/kvikkshot-shot.jpg" alt="Kvikkshot with 24 frames from a timelapse"></a><a class="more" href="./kvikkshot.html">Kvikkshot →</a></article>
   <article class="app"><div class="n">02</div><h3 class="cond"><img src="img/glimt-icon.png" alt="">Glimt</h3><div class="label">macOS · Free · Open source</div>
@@ -36,6 +38,7 @@
 <section id="studio" class="part rule grid cols"><h2 class="cond">Studio</h2>
   <p>A handful of people working from Norway, the Netherlands, Belgium, Spain and Sweden, writing the app we wish we had.</p>
   <p>No accounts where none are needed, no tracking, and nothing leaves your device unless you ask it to.</p></section>
+</main>
 <footer><span>© 2026 TangSpark</span><a href="mailto:hello@tang-spark.no">hello@tang-spark.no</a></footer>
 </div></body>
 </html>
