@@ -31,7 +31,7 @@
             <li>AI fills in words and writes stories only after you allow it, on first launch or in Settings → AI. You can turn it off at any time.</li>
             <li>When you use AI, the app sends the word or words, the language you are learning, your level and your app language to Echoknot's server (tang-spark.no), which asks Alibaba Cloud's Qwen model and returns the result. Your notes, tags and stories are not sent.</li>
             <li>To keep daily AI limits fair, every installation signs in to Firebase Authentication anonymously: a random ID with no name or email. The server counts AI requests per ID and per day.</li>
-            <li>The app uses Apple's App Attest through Firebase App Check to show requests come from the real app. With Premium, it sends its App Store subscription receipt so the server can apply Premium limits.</li>
+            <li>The app uses Apple's App Attest through Firebase App Check to show requests come from the real app. With Premium, it sends its App Store subscription receipt (and, during a billing grace period, the subscription's renewal status) so the server can apply Premium limits.</li>
           </ul>
 
           <h3>Premium backup</h3>

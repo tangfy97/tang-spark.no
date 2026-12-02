@@ -1,9 +1,11 @@
+// enrich: quick fills (meaning, example). full: full entries (grammar, phrases, origin).
+// Keep in step with the app's AILimits.
 export const LIMITS = {
-  free: { enrich: 30, echo: 10 },
-  premium: { enrich: 200, echo: 30 },
+  free: { enrich: 30, full: 5, echo: 10 },
+  premium: { enrich: 200, full: 200, echo: 30 },
 };
 
-export const QUOTA_KINDS = ["enrich", "echo"];
+export const QUOTA_KINDS = ["enrich", "full", "echo"];
 
 /**
  * The user's local calendar day. An unknown time zone falls back to UTC. Because every
@@ -25,18 +27,13 @@ export const localDay = (nowMs, timeZone) => {
 
 const quotaKey = (uid, day) => `quota/${uid}/${day}`;
 
-const usageFrom = (data) => ({
-  enrich: Math.max(0, Number(data?.enrich) || 0),
-  echo: Math.max(0, Number(data?.echo) || 0),
-});
+const usageFrom = (data) =>
+  Object.fromEntries(QUOTA_KINDS.map((kind) => [kind, Math.max(0, Number(data?.[kind]) || 0)]));
 
 export const describeQuota = (usage, tier) => {
   const limits = LIMITS[tier];
-  return {
-    tier,
-    enrich: { used: usage.enrich, limit: limits.enrich, remaining: Math.max(0, limits.enrich - usage.enrich) },
-    echo: { used: usage.echo, limit: limits.echo, remaining: Math.max(0, limits.echo - usage.echo) },
-  };
+  const bucket = (kind) => ({ used: usage[kind], limit: limits[kind], remaining: Math.max(0, limits[kind] - usage[kind]) });
+  return { tier, enrich: bucket("enrich"), full: bucket("full"), echo: bucket("echo") };
 };
 
 export const readUsage = async (store, uid, day) => {

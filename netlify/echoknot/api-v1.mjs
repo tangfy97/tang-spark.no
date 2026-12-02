@@ -5,11 +5,13 @@
 //   POST /echoknot/api/v1/enrich  { word, language, learnerLocale, level, detail? }
 //        detail "basic": meaning, part of speech, article and one example, fast, for capture.
 //        detail "full" (default): everything, including grammar forms, phrases and origin.
+//        Full entries have their own daily limit ("full"), apart from quick fills ("enrich").
 //   POST /echoknot/api/v1/echo    { words[3-8], language, learnerLocale, level, sentences }
 //
 // Headers: Authorization: Bearer <Firebase ID token>   (required)
 //          X-Firebase-AppCheck: <token>                 (checked per ECHOKNOT_APPCHECK_MODE)
 //          X-Echoknot-Entitlement: <StoreKit 2 JWS>     (optional, for Premium limits)
+//          X-Echoknot-Renewal: <RenewalInfo JWS>        (optional, only in a billing grace period)
 //          X-Echoknot-Time-Zone: <IANA zone>            (optional, for the local day)
 import {
   LEARNER_LOCALES,
@@ -84,7 +86,7 @@ const OPERATIONS = {
  * @param {Record<string, string | undefined>} deps.env
  * @param {typeof fetch} deps.fetchImpl
  * @param {() => Promise<object>} deps.getStore  Netlify Blobs store with strong consistency
- * @param {(jws: string, nowMs: number) => Promise<{ premium: boolean }>} deps.verifyPremium
+ * @param {(jws: string, nowMs: number, renewalJws?: string | null) => Promise<{ premium: boolean }>} deps.verifyPremium
  * @param {() => number} [deps.now]
  * @param {(event: string, detail?: object) => void} [deps.log]
  */
@@ -118,7 +120,8 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
     }
 
     const entitlement = req.headers.get("x-echoknot-entitlement");
-    const premium = entitlement ? await verifyPremium(entitlement, nowMs) : { premium: false };
+    const renewal = req.headers.get("x-echoknot-renewal");
+    const premium = entitlement ? await verifyPremium(entitlement, nowMs, renewal) : { premium: false };
     const tier = premium.premium ? "premium" : "free";
     const day = localDay(nowMs, req.headers.get("x-echoknot-time-zone"));
 
@@ -148,9 +151,10 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
     const validation = operation.validate(body && typeof body === "object" ? body : {});
     if (!validation.ok) return errorResponse(400, "invalid_input", validation.message);
 
+    const kind = route === "enrich" && validation.input.detail === "full" ? "full" : route;
     let reservation;
     try {
-      reservation = await reserveCredit(store, identity.uid, day, route, tier);
+      reservation = await reserveCredit(store, identity.uid, day, kind, tier);
     } catch (error) {
       log("quota_store_error", { message: error instanceof Error ? error.message : String(error) });
       return busyResponse();
@@ -164,7 +168,7 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
     const refund = async (reason) => {
       log("refund", { route, reason });
       try {
-        return await refundCredit(store, identity.uid, day, route);
+        return await refundCredit(store, identity.uid, day, kind);
       } catch (error) {
         log("refund_failed", { message: error instanceof Error ? error.message : String(error) });
         return reservation.usage;
