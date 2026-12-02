@@ -112,7 +112,7 @@ footer a { font-weight: 700; }
 
 /* product showcase: framed phones on an art panel */
 .stage { --bg: #17313b; --fg: #e4ecee; --accent: #8cc3d3; position: relative; overflow: hidden; isolation: isolate; color: var(--fg); background: var(--bg) var(--art) center bottom / cover no-repeat; height: clamp(600px, 60vw, 900px); }
-.stage.echo { --bg: #2a1e19; --fg: #f3e6da; --accent: #e57b48; --art: url("img/echoknot-stage.svg"); background-position: center; }
+.stage.echo { --bg: #231c17; --fg: #f1eae1; --accent: #d1b09c; --art: url("img/echoknot-stage.svg"); background-position: center; }
 .stage.mask { --art: url("img/maskcopy-stage.svg"); }
 .stage .caps { position: absolute; z-index: 2; left: clamp(20px, 3vw, 48px); top: clamp(24px, 3.4vw, 52px); width: min(27%, 340px); list-style: none; }
 .stage .caps li { display: grid; grid-template-columns: 3.2em 1fr; gap: 0 12px; border-top: 1px solid color-mix(in srgb, var(--fg) 35%, transparent); padding: 14px 0 18px; font-size: 15px; line-height: 1.45; }
@@ -124,9 +124,9 @@ footer a { font-weight: 700; }
 .dev img { width: 100%; }
 .stage .dev:nth-child(2) { margin-top: 6.5vw; }
 .stage .dev:nth-child(3) { margin-top: 13vw; }
-.stage.echo .devs { gap: 3.2vw; }
-.stage.echo .dev { width: clamp(180px, 23vw, 360px); }
-.stage.echo .dev:nth-child(2) { margin-top: 9vw; }
+.shot.stage.echo .devs { gap: 3.2vw; }
+.shot.stage.echo .dev { width: clamp(180px, 23vw, 360px); }
+.shot.stage.echo .dev:nth-child(2) { margin-top: 9vw; }
 @media (max-width: 900px) {
   .big.stage { height: auto; padding: 24px 16px 0; background-size: auto 100%; }
   .big.stage .caps { position: static; width: auto; }
