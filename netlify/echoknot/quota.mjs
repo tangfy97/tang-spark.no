@@ -1,11 +1,12 @@
 // enrich: quick fills (meaning, example). full: full entries (grammar, phrases, origin).
+// practice: recall exercises. check: sentence checks. Both are Premium only.
 // Keep in step with the app's AILimits.
 export const LIMITS = {
-  free: { enrich: 30, full: 5, echo: 10 },
-  premium: { enrich: 200, full: 200, echo: 30 },
+  free: { enrich: 30, full: 5, echo: 10, practice: 0, check: 0 },
+  premium: { enrich: 200, full: 200, echo: 30, practice: 30, check: 100 },
 };
 
-export const QUOTA_KINDS = ["enrich", "full", "echo"];
+export const QUOTA_KINDS = ["enrich", "full", "echo", "practice", "check"];
 
 /**
  * The user's local calendar day. An unknown time zone falls back to UTC. Because every
@@ -33,7 +34,7 @@ const usageFrom = (data) =>
 export const describeQuota = (usage, tier) => {
   const limits = LIMITS[tier];
   const bucket = (kind) => ({ used: usage[kind], limit: limits[kind], remaining: Math.max(0, limits[kind] - usage[kind]) });
-  return { tier, enrich: bucket("enrich"), full: bucket("full"), echo: bucket("echo") };
+  return Object.fromEntries([["tier", tier], ...QUOTA_KINDS.map((kind) => [kind, bucket(kind)])]);
 };
 
 export const readUsage = async (store, uid, day) => {

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { beforeEach, test } from "node:test";
-import { createApiHandler, validateEnrichInput } from "./api-v1.mjs";
+import { createApiHandler, validateCheckInput, validateEnrichInput, validatePracticeInput } from "./api-v1.mjs";
 import { premiumFromTransaction, verifyPremiumTransaction, PREMIUM_PRODUCT_IDS, BUNDLE_ID } from "./entitlement.mjs";
 
 const MONTHLY = "com.tangspark.echoknot.premium.monthly";
 const YEARLY = "com.tangspark.echoknot.premium.yearly";
 import { resetJwksCacheForTests } from "./jwt.mjs";
 import { localDay } from "./quota.mjs";
-import { buildEnrichPrompt, sanitizeEnrichResult } from "./prompts.mjs";
+import { buildEnrichPrompt, sanitizeCheckResult, sanitizeEnrichResult, sanitizePracticeResult } from "./prompts.mjs";
 
 const PROJECT_ID = "echoknot-97";
 const NOW_MS = Date.parse("2026-12-01T12:00:00Z");
@@ -64,14 +64,17 @@ const ENRICH_OUTPUT = {
 };
 
 const setup = ({ upstream = { status: 200, content: JSON.stringify(ENRICH_OUTPUT) }, premium = false, env = {} } = {}) => {
+  upstream = { status: 200, ...upstream };
   const store = memoryStore();
   const prompts = [];
   const fetchImpl = async (url, init) => {
     if (String(url).includes("securetoken")) return new Response(JSON.stringify({ keys: [JWK] }));
     if (String(url).includes("firebaseappcheck")) return new Response(JSON.stringify({ keys: [] }));
     prompts.push(JSON.parse(init.body));
-    if (upstream.status !== 200) return new Response(JSON.stringify({ error: { message: "nope" } }), { status: upstream.status });
-    return new Response(JSON.stringify({ choices: [{ message: { content: upstream.content } }] }));
+    // `replies` answers successive model calls in order; null fails that call.
+    const reply = upstream.replies ? upstream.replies[prompts.length - 1] : upstream.content;
+    if (upstream.status !== 200 || reply === null) return new Response(JSON.stringify({ error: { message: "nope" } }), { status: upstream.status === 200 ? 500 : upstream.status });
+    return new Response(JSON.stringify({ choices: [{ message: { content: reply } }] }));
   };
   const handler = createApiHandler({
     env: { QWEN_API_KEY: "k", ...env },
@@ -116,6 +119,8 @@ test("quota starts at the free limits", async () => {
     enrich: { used: 0, limit: 30, remaining: 30 },
     full: { used: 0, limit: 5, remaining: 5 },
     echo: { used: 0, limit: 10, remaining: 10 },
+    practice: { used: 0, limit: 0, remaining: 0 },
+    check: { used: 0, limit: 0, remaining: 0 },
   });
 });
 
@@ -277,4 +282,137 @@ test("the sanitized result keeps the lemma", () => {
   const result = sanitizeEnrichResult({ lemma: " auto ", translation: "car", grammar: { partOfSpeech: "noun", article: "de" } });
   assert.equal(result.lemma, "auto");
   assert.equal(result.grammar.article, "de");
+});
+
+// ── Practice and sentence checks ─────────────────────────────────────────────
+
+const practiceBody = { words: ["gezellig", "de afspraak"], language: "Dutch", learnerLocale: "zh-CN", level: "intermediateB1B2" };
+const checkBody = { word: "gezellig", sentence: "Het is gezellig in de restaurant.", language: "Dutch", learnerLocale: "zh-CN", level: "intermediateB1B2" };
+const premiumHeaders = { "x-echoknot-entitlement": "valid-jws" };
+
+const PRACTICE_OUTPUT = JSON.stringify({
+  items: [
+    { word: "gezellig", sentence: "Het is altijd _____ in dit café.", answer: "gezellig", hint: "这家咖啡馆总是很温馨。" },
+    { word: "de afspraak", sentence: "Hij vergeet nooit ___ met de tandarts.", answer: "de afspraak", hint: "他从不忘记看牙医的预约。" },
+  ],
+});
+
+test("practice and checks are Premium only, without spending", async () => {
+  const { handler, prompts } = setup();
+  for (const [route, body] of [["practice", practiceBody], ["check", checkBody]]) {
+    const response = await handler(request(route, { body }));
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.code, "premium_required");
+  }
+  assert.equal(prompts.length, 0);
+});
+
+test("practice proofreads its exercises and drops the ones in doubt", async () => {
+  const { handler, prompts } = setup({
+    premium: true,
+    upstream: { replies: [PRACTICE_OUTPUT, '{"items":[{"ok":true},{"ok":false,"problem":"article"}]}'] },
+  });
+  const response = await handler(request("practice", { body: practiceBody, headers: premiumHeaders }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.result.items, [
+    { word: "gezellig", sentence: "Het is altijd ___ in dit café.", answer: "gezellig", hint: "这家咖啡馆总是很温馨。" },
+  ]);
+  assert.deepEqual(body.quota.practice, { used: 1, limit: 30, remaining: 29 });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1].messages[0].content, /strict native Dutch teacher proofreading/);
+  // The proofread reads whole sentences, with the answer in the blank.
+  assert.match(prompts[1].messages[0].content, /Het is altijd gezellig in dit café\./);
+});
+
+test("practice keeps its exercises when the proofread fails, and refunds when none survive", async () => {
+  const kept = setup({ premium: true, upstream: { replies: [PRACTICE_OUTPUT, null] } });
+  const response = await kept.handler(request("practice", { body: practiceBody, headers: premiumHeaders }));
+  assert.equal((await response.json()).result.items.length, 2);
+
+  const rejected = setup({ premium: true, upstream: { replies: [PRACTICE_OUTPUT, '{"items":[{"ok":false},{"ok":false}]}'] } });
+  assert.equal((await rejected.handler(request("practice", { body: practiceBody, headers: premiumHeaders }))).status, 502);
+  const quota = await (await rejected.handler(request("quota", { headers: premiumHeaders }))).json();
+  assert.equal(quota.quota.practice.used, 0);
+});
+
+test("practice keeps only well-formed exercises for the words asked", () => {
+  const words = ["gezellig", "verhuizen"];
+  const result = sanitizePracticeResult({
+    items: [
+      { word: "gezagvol", sentence: "Een ___ sfeer.", answer: "gezagvol", hint: "庄严的气氛。" },
+      { word: "Gezellig", sentence: "Het is ___ hier.", answer: "gezellig", hint: "这里很温馨。" },
+      { word: "gezellig", sentence: "Nog een ___ avond.", answer: "gezellige", hint: "又一个愉快的夜晚。" },
+      { word: "verhuizen", sentence: "Wij willen verhuizen.", answer: "verhuizen", hint: "我们想搬家。" },
+    ],
+  }, { words });
+  assert.deepEqual(result, { items: [{ word: "gezellig", sentence: "Het is ___ hier.", answer: "gezellig", hint: "这里很温馨。" }] });
+  assert.equal(sanitizePracticeResult({ items: [{ word: "verhuizen", sentence: "Wij ___.", answer: "", hint: "x" }] }, { words }), null);
+  const spaced = sanitizePracticeResult({ items: [{ word: "verhuizen", sentence: "Wij gaan ___ .", answer: "verhuizen", hint: "我们要搬家。" }] }, { words });
+  assert.equal(spaced.items[0].sentence, "Wij gaan ___.");
+});
+
+test("practice takes 1 to 3 different words", () => {
+  assert.equal(validatePracticeInput({ ...practiceBody, words: [] }).ok, false);
+  assert.equal(validatePracticeInput({ ...practiceBody, words: ["a", "b", "c", "d"] }).ok, false);
+  assert.deepEqual(validatePracticeInput({ ...practiceBody, words: ["a", " a ", "b"] }).input.words, ["a", "b"]);
+});
+
+test("a check returns the corrected sentence and spends one check", async () => {
+  const output = {
+    corrected: "Het is gezellig in het restaurant.",
+    changes: [
+      { from: "de restaurant", to: "het restaurant", why: "restaurant 是中性名词。" },
+      { from: "heb ik", to: "heb ik", why: "没有改动。" },
+      { from: "gezellig", to: "leuk", why: "不存在的改动。" },
+    ],
+    wordUse: "good",
+    wordNote: "用法正确。",
+    translation: "餐厅里很温馨。",
+  };
+  const { handler, prompts } = setup({ premium: true, upstream: { content: JSON.stringify(output) } });
+  const response = await handler(request("check", { body: checkBody, headers: premiumHeaders }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.result, {
+    verdict: "fixed",
+    corrected: "Het is gezellig in het restaurant.",
+    changes: [{ from: "de restaurant", to: "het restaurant", why: "restaurant 是中性名词。" }],
+    wordUse: "good",
+    wordNote: "",
+    translation: "餐厅里很温馨。",
+  });
+  assert.deepEqual(body.quota.check, { used: 1, limit: 100, remaining: 99 });
+  assert.match(prompts[0].messages[0].content, /Sentence: "Het is gezellig in de restaurant\."/);
+});
+
+test("a check keeps changes written as split spans", () => {
+  const result = sanitizeCheckResult({
+    corrected: "Ich habe mich über das Essen beschwert.",
+    changes: [
+      { from: "habe beschwert", to: "habe mich ... beschwert", why: "reflexive" },
+      { from: "beschwert über", to: "über … beschwert", why: "participle last" },
+      { from: "Essen", to: "mich … Essen … über", why: "out of order" },
+    ],
+    wordUse: "good",
+  }, { sentence: "Ich habe beschwert über das Essen." });
+  assert.deepEqual(result.changes.map((c) => c.why), ["reflexive", "participle last"]);
+});
+
+test("a check calls a sentence correct when only spacing or the full stop differ", () => {
+  const sentence = "We hadden  een gezellige avond";
+  const result = sanitizeCheckResult({ corrected: "We hadden een gezellige avond.", changes: [{ from: "avond", to: "avond.", why: "x" }], wordUse: "good" }, { sentence });
+  assert.equal(result.verdict, "correct");
+  assert.equal(result.corrected, sentence);
+  assert.deepEqual(result.changes, []);
+  const unclear = sanitizeCheckResult({ corrected: "", changes: [], wordUse: "off", wordNote: "没有用到这个词。" }, { sentence: "Write a poem." });
+  assert.equal(unclear.verdict, "unclear");
+  assert.equal(unclear.wordNote, "没有用到这个词。");
+});
+
+test("a check needs a word and a sentence of at most 300 characters", () => {
+  assert.equal(validateCheckInput({ ...checkBody, sentence: "  " }).ok, false);
+  assert.equal(validateCheckInput({ ...checkBody, sentence: "x".repeat(301) }).ok, false);
+  assert.equal(validateCheckInput({ ...checkBody, word: "" }).ok, false);
+  assert.equal(validateCheckInput(checkBody).ok, true);
 });

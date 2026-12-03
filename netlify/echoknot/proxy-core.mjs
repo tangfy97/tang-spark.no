@@ -1,10 +1,16 @@
-// Legacy endpoint for app 1.3 and earlier, which build prompts on the device.
-// Newer builds use api-v1.mjs. Retire this once old builds are gone.
+// Legacy endpoint for app 1.3 and earlier, which build prompts on the device and send no App
+// Check token or sign-in, so anyone could use it as a free model. Newer builds use api-v1.mjs.
+//
+// Open while 1.x is installed (2.0 reached the App Store on 2 December 2026). It spends its own
+// daily budget (ECHOKNOT_LEGACY_DAILY_LIMIT, default the same as ECHOKNOT_AI_DAILY_LIMIT), apart
+// from API v1's, so traffic here can never use up the current app's AI.
+// ECHOKNOT_LEGACY_AI=off closes it: 1.x then shows "Update Echoknot".
 import {
   BUSY_MESSAGE,
   busyResponse,
   callQwen,
   checkAppCheck,
+  configuredValue,
   errorResponse,
   incrementDailyCount,
   json,
@@ -17,6 +23,15 @@ import { resetJwksCacheForTests } from "./jwt.mjs";
 export { BUSY_MESSAGE, busyResponse, incrementDailyCount, resetJwksCacheForTests, verifyAppCheckToken };
 
 const MAX_BODY_BYTES = 32 * 1024;
+export const RETIRED_MESSAGE = "This app version can no longer use AI. Update Echoknot.";
+
+export const readLegacySettings = (env, { defaultDailyLimit } = {}) => {
+  const parsedLimit = Number.parseInt(configuredValue(env, "ECHOKNOT_LEGACY_DAILY_LIMIT") ?? "", 10);
+  return {
+    open: configuredValue(env, "ECHOKNOT_LEGACY_AI")?.toLowerCase() !== "off",
+    dailyLimit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : defaultDailyLimit,
+  };
+};
 const MAX_PROMPT_CHARS = 12000;
 
 export const validateRequestBody = (body) => {
@@ -34,9 +49,12 @@ export const validateRequestBody = (body) => {
 
 export const createHandler = ({ env, fetchImpl, getCounterStore, now = Date.now, log = () => {} }) => {
   const settings = readSettings(env);
+  const legacy = readLegacySettings(env, { defaultDailyLimit: settings.dailyLimit });
 
   return async (req) => {
     if (req.method !== "POST") return errorResponse(405, "method_not_allowed", "Use POST.");
+    // The same answer enforced App Check gives; app 1.3 shows it as is.
+    if (!legacy.open) return errorResponse(401, "unauthorized", RETIRED_MESSAGE);
 
     const declaredLength = Number(req.headers.get("content-length") ?? 0);
     if (declaredLength > MAX_BODY_BYTES) return errorResponse(413, "invalid_request", "Request is too large.");
@@ -63,7 +81,7 @@ export const createHandler = ({ env, fetchImpl, getCounterStore, now = Date.now,
       log("breaker_store_error", { message: error instanceof Error ? error.message : String(error) });
     }
     if (store) {
-      const breaker = await takeGlobalBudget(store, settings, { nowMs, log });
+      const breaker = await takeGlobalBudget(store, settings, { nowMs, log, budget: "legacy-calls", dailyLimit: legacy.dailyLimit });
       if (breaker) return breaker;
     }
 

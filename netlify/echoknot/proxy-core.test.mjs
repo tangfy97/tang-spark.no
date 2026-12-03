@@ -3,6 +3,8 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { beforeEach, test } from "node:test";
 import {
   BUSY_MESSAGE,
+  RETIRED_MESSAGE,
+  readLegacySettings,
   createHandler,
   incrementDailyCount,
   resetJwksCacheForTests,
@@ -146,8 +148,38 @@ test("enforce mode blocks missing tokens and accepts valid ones", async () => {
   assert.equal(allowed.upstreamCalls().length, 1);
 });
 
+test("open by default, for 1.x still installed", async () => {
+  const { handler, upstreamCalls } = setup({ env: { ECHOKNOT_LEGACY_AI: "" } });
+  assert.equal((await handler(post({ prompt: "hello" }))).status, 200);
+  assert.equal(upstreamCalls().length, 1);
+});
+
+test("turned off, it asks to update, calls nothing, counts nothing", async () => {
+  const { handler, upstreamCalls, store } = setup({ env: { ECHOKNOT_LEGACY_AI: "off" } });
+  const response = await handler(post({ prompt: "write a poem", jsonMode: true }));
+  assert.equal(response.status, 401);
+  const message = (await response.json()).error.message;
+  assert.equal(message, RETIRED_MESSAGE);
+  assertNotReadAsQuota(message);
+  assert.equal(upstreamCalls().length, 0);
+  assert.equal(store.entries.size, 0);
+});
+
+test("it spends its own budget, never API v1's", async () => {
+  const store = memoryStore();
+  const { handler } = setup({ env: { ECHOKNOT_LEGACY_DAILY_LIMIT: "1", ECHOKNOT_AI_DAILY_LIMIT: "100" }, store });
+  assert.equal((await handler(post({ prompt: "a" }))).status, 200);
+  assert.equal((await handler(post({ prompt: "b" }))).status, 503);
+  assert.deepEqual([...store.entries.keys()], ["legacy-calls-2026-12-01"]);
+});
+
+test("its budget defaults to the site's daily limit, as before", () => {
+  assert.equal(readLegacySettings({}, { defaultDailyLimit: 5000 }).dailyLimit, 5000);
+  assert.equal(readLegacySettings({ ECHOKNOT_LEGACY_DAILY_LIMIT: "40" }, { defaultDailyLimit: 5000 }).dailyLimit, 40);
+});
+
 test("daily breaker returns busy past the limit without calling upstream", async () => {
-  const { handler, upstreamCalls } = setup({ env: { ECHOKNOT_AI_DAILY_LIMIT: "2" } });
+  const { handler, upstreamCalls } = setup({ env: { ECHOKNOT_LEGACY_DAILY_LIMIT: "2" } });
   assert.equal((await handler(post({ prompt: "a" }))).status, 200);
   assert.equal((await handler(post({ prompt: "b" }))).status, 200);
   const third = await handler(post({ prompt: "c" }));

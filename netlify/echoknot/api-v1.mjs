@@ -7,6 +7,11 @@
 //        detail "full" (default): everything, including grammar forms, phrases and origin.
 //        Full entries have their own daily limit ("full"), apart from quick fills ("enrich").
 //   POST /echoknot/api/v1/echo    { words[3-8], language, learnerLocale, level, sentences }
+//   POST /echoknot/api/v1/practice { words[1-3], language, learnerLocale, level }
+//        Premium. Recall exercises, one per word; a second model call proofreads them and
+//        drops any it doubts.
+//   POST /echoknot/api/v1/check   { word, sentence, language, learnerLocale, level }
+//        Premium. Checks the learner's own sentence with a word and corrects it minimally.
 //
 // Headers: Authorization: Bearer <Firebase ID token>   (required)
 //          X-Firebase-AppCheck: <token>                 (checked per ECHOKNOT_APPCHECK_MODE)
@@ -17,18 +22,25 @@ import {
   LEARNER_LOCALES,
   LEARNING_LANGUAGES,
   LEVELS,
+  applyProofread,
+  buildCheckPrompt,
   buildEchoPrompt,
   buildEnrichPrompt,
+  buildPracticePrompt,
+  buildProofreadPrompt,
   parseJsonObject,
+  sanitizeCheckResult,
   sanitizeEchoResult,
   sanitizeEnrichResult,
+  sanitizePracticeResult,
 } from "./prompts.mjs";
 import { FIREBASE_PROJECT_ID, verifyFirebaseIdToken } from "./identity.mjs";
-import { describeQuota, localDay, readUsage, refundCredit, reserveCredit } from "./quota.mjs";
+import { LIMITS, describeQuota, localDay, readUsage, refundCredit, reserveCredit } from "./quota.mjs";
 import { busyResponse, callQwen, checkAppCheck, errorResponse, json, readSettings, takeGlobalBudget } from "./shared.mjs";
 
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_WORD_CHARS = 80;
+const MAX_SENTENCE_CHARS = 300;
 
 const cleanWord = (value) =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -64,6 +76,28 @@ export const validateEchoInput = (body) => {
   };
 };
 
+export const validatePracticeInput = (body) => {
+  const problem = validateCommon(body);
+  if (problem) return { ok: false, message: problem };
+  const words = Array.isArray(body.words) ? [...new Set(body.words.map(cleanWord))] : [];
+  if (words.length < 1 || words.length > 3 || words.some((w) => !w || w.length > MAX_WORD_CHARS)) {
+    return { ok: false, message: "Choose 1 to 3 words." };
+  }
+  return { ok: true, input: { words, language: body.language, learnerLocale: body.learnerLocale, level: body.level } };
+};
+
+export const validateCheckInput = (body) => {
+  const problem = validateCommon(body);
+  if (problem) return { ok: false, message: problem };
+  const word = cleanWord(body.word);
+  if (!word || word.length > MAX_WORD_CHARS) return { ok: false, message: `Enter a word of 1 to ${MAX_WORD_CHARS} characters.` };
+  const sentence = cleanWord(body.sentence);
+  if (!sentence || sentence.length > MAX_SENTENCE_CHARS) {
+    return { ok: false, message: `Write a sentence of 1 to ${MAX_SENTENCE_CHARS} characters.` };
+  }
+  return { ok: true, input: { word, sentence, language: body.language, learnerLocale: body.learnerLocale, level: body.level } };
+};
+
 const OPERATIONS = {
   enrich: {
     validate: validateEnrichInput,
@@ -77,6 +111,25 @@ const OPERATIONS = {
     prompt: buildEchoPrompt,
     temperature: 0.6,
     sanitize: sanitizeEchoResult,
+    respond: (result) => ({ result }),
+  },
+  practice: {
+    validate: validatePracticeInput,
+    prompt: buildPracticePrompt,
+    temperature: 0.5,
+    sanitize: sanitizePracticeResult,
+    // A wrong exercise teaches a mistake, so a second read drops any the proofreader doubts.
+    refine: async (result, input, ask) => {
+      const verdict = await ask(buildProofreadPrompt({ items: result.items, language: input.language }), 0.1);
+      return verdict === undefined ? result : applyProofread(result, verdict);
+    },
+    respond: (result) => ({ result }),
+  },
+  check: {
+    validate: validateCheckInput,
+    prompt: buildCheckPrompt,
+    temperature: 0.2,
+    sanitize: sanitizeCheckResult,
     respond: (result) => ({ result }),
   },
 };
@@ -152,6 +205,10 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
     if (!validation.ok) return errorResponse(400, "invalid_input", validation.message);
 
     const kind = route === "enrich" && validation.input.detail === "full" ? "full" : route;
+    if (LIMITS[tier][kind] === 0) {
+      return errorResponse(403, "premium_required", "This is part of Echoknot Premium.", { quota: describeQuota(await readUsage(store, identity.uid, day), tier) });
+    }
+
     let reservation;
     try {
       reservation = await reserveCredit(store, identity.uid, day, kind, tier);
@@ -194,7 +251,16 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
       return upstream.busy ? busyResponse() : errorResponse(502, "unavailable", "AI is unavailable right now. Try again later.");
     }
 
-    const result = operation.sanitize(parseJsonObject(upstream.content));
+    let result = operation.sanitize(parseJsonObject(upstream.content), validation.input);
+    if (result && operation.refine) {
+      // A failed second call keeps the first result: it already passed sanitizing.
+      const ask = async (prompt, temperature) => {
+        const reply = await callQwen({ env, fetchImpl, prompt, jsonMode: true, temperature, log });
+        if (!reply.ok) log("refine_failed", { route });
+        return reply.ok ? parseJsonObject(reply.content) ?? undefined : undefined;
+      };
+      result = await operation.refine(result, validation.input, ask);
+    }
     if (!result) {
       await refund("bad_output");
       return errorResponse(502, "unavailable", "AI returned something unusable. Try again.");

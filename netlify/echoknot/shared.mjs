@@ -101,16 +101,19 @@ export const incrementDailyCount = async (store, key, attempts = 5) => {
   return null;
 };
 
-/** Global daily breaker across all users. Returns a busy Response when open, otherwise null. */
-export const takeGlobalBudget = async (store, settings, { nowMs, log }) => {
+/**
+ * Global daily breaker across all users. Returns a busy Response when open, otherwise null.
+ * `budget` names a separate count with its own limit, so one caller can't spend another's.
+ */
+export const takeGlobalBudget = async (store, settings, { nowMs, log, budget = "calls", dailyLimit = settings.dailyLimit }) => {
   try {
-    const count = await incrementDailyCount(store, `calls-${new Date(nowMs).toISOString().slice(0, 10)}`);
+    const count = await incrementDailyCount(store, `${budget}-${new Date(nowMs).toISOString().slice(0, 10)}`);
     if (count === null) {
       log("breaker_contention");
       return busyResponse();
     }
-    if (count > settings.dailyLimit) {
-      log("breaker_open", { count, dailyLimit: settings.dailyLimit });
+    if (count > dailyLimit) {
+      log("breaker_open", { budget, count, dailyLimit });
       return busyResponse();
     }
   } catch (error) {
