@@ -6,6 +6,8 @@ import { FIREBASE_PROJECT_NUMBER, IOS_APP_ID, verifyAppCheckToken } from "./iden
 export const BUSY_MESSAGE = "AI is busy right now. Try again in a minute.";
 
 const DEFAULT_DAILY_LIMIT = 5000;
+// Natural-voice readings that weren't cached, across all users: at most a few dollars a day.
+const DEFAULT_SPEECH_DAILY_LIMIT = 1000;
 const UPSTREAM_TIMEOUT_MS = 50_000;
 const DEFAULT_QWEN_ENDPOINT =
   "https://ws-55tuc4alo2zjtslm.eu-central-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions";
@@ -52,12 +54,14 @@ export const resolveQwenEndpoint = (env) => {
 
 export const readSettings = (env) => {
   const parsedLimit = Number.parseInt(configuredValue(env, "ECHOKNOT_AI_DAILY_LIMIT") ?? "", 10);
+  const parsedSpeechLimit = Number.parseInt(configuredValue(env, "ECHOKNOT_SPEECH_DAILY_LIMIT") ?? "", 10);
   return {
     appCheckMode: (configuredValue(env, "ECHOKNOT_APPCHECK_MODE") ?? "monitor").toLowerCase(),
     projectNumber: configuredValue(env, "ECHOKNOT_FIREBASE_PROJECT_NUMBER") ?? FIREBASE_PROJECT_NUMBER,
     appIds: (configuredValue(env, "ECHOKNOT_APPCHECK_APP_IDS") ?? IOS_APP_ID)
       .split(",").map((id) => id.trim()).filter(Boolean),
     dailyLimit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : DEFAULT_DAILY_LIMIT,
+    speechDailyLimit: Number.isFinite(parsedSpeechLimit) && parsedSpeechLimit > 0 ? parsedSpeechLimit : DEFAULT_SPEECH_DAILY_LIMIT,
   };
 };
 

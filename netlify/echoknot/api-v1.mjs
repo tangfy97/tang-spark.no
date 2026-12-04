@@ -12,6 +12,10 @@
 //        drops any it doubts.
 //   POST /echoknot/api/v1/check   { word, sentence, language, learnerLocale, level }
 //        Premium. Checks the learner's own sentence with a word and corrects it minimally.
+//   POST /echoknot/api/v1/speak   { text, voice }
+//        A natural voice reading `text`, with each word's start time. Cached by text and voice
+//        for everyone, so a cached reading costs no credit. Premium; free gets a few a day for
+//        the paywall's preview.
 //
 // Headers: Authorization: Bearer <Firebase ID token>   (required)
 //          X-Firebase-AppCheck: <token>                 (checked per ECHOKNOT_APPCHECK_MODE)
@@ -37,6 +41,7 @@ import {
 import { FIREBASE_PROJECT_ID, verifyFirebaseIdToken } from "./identity.mjs";
 import { LIMITS, describeQuota, localDay, readUsage, refundCredit, reserveCredit } from "./quota.mjs";
 import { busyResponse, callQwen, checkAppCheck, errorResponse, json, readSettings, takeGlobalBudget } from "./shared.mjs";
+import { speechCacheKey, validateSpeakInput } from "./speech.mjs";
 
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_WORD_CHARS = 80;
@@ -140,16 +145,17 @@ const OPERATIONS = {
  * @param {typeof fetch} deps.fetchImpl
  * @param {() => Promise<object>} deps.getStore  Netlify Blobs store with strong consistency
  * @param {(jws: string, nowMs: number, renewalJws?: string | null) => Promise<{ premium: boolean }>} deps.verifyPremium
+ * @param {(input: { text: string, voice: string }) => Promise<{ ok: boolean, busy?: boolean, audio?: Buffer, marks?: number[][] }>} [deps.synthesize]
  * @param {() => number} [deps.now]
  * @param {(event: string, detail?: object) => void} [deps.log]
  */
-export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now = Date.now, log = () => {} }) => {
+export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, synthesize, now = Date.now, log = () => {} }) => {
   const settings = readSettings(env);
   const projectId = env.ECHOKNOT_FIREBASE_PROJECT_ID?.trim() || FIREBASE_PROJECT_ID;
 
   return async (req) => {
     const route = new URL(req.url).pathname.replace(/\/+$/, "").split("/").pop();
-    const operation = OPERATIONS[route];
+    const operation = route === "speak" ? SPEAK : OPERATIONS[route];
     if (route !== "quota" && !operation) return errorResponse(404, "not_found", "Unknown endpoint.");
 
     const expectedMethod = route === "quota" ? "GET" : "POST";
@@ -203,6 +209,10 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
     }
     const validation = operation.validate(body && typeof body === "object" ? body : {});
     if (!validation.ok) return errorResponse(400, "invalid_input", validation.message);
+
+    if (route === "speak") {
+      return speak({ input: validation.input, store, uid: identity.uid, day, tier, settings, nowMs, synthesize, log });
+    }
 
     const kind = route === "enrich" && validation.input.detail === "full" ? "full" : route;
     if (LIMITS[tier][kind] === 0) {
@@ -268,4 +278,56 @@ export const createApiHandler = ({ env, fetchImpl, getStore, verifyPremium, now 
 
     return json(200, { ...operation.respond(result), quota: describeQuota(reservation.usage, tier) });
   };
+};
+
+const SPEAK = { validate: validateSpeakInput };
+
+const speak = async ({ input, store, uid, day, tier, settings, nowMs, synthesize, log }) => {
+  const cacheKey = speechCacheKey(input);
+  try {
+    const cached = await store.get(cacheKey, { type: "json" });
+    if (cached?.audio) return json(200, { audio: cached.audio, marks: cached.marks ?? [] });
+  } catch (error) {
+    log("speech_cache_read_error", { message: error instanceof Error ? error.message : String(error) });
+  }
+
+  let reservation;
+  try {
+    reservation = await reserveCredit(store, uid, day, "speak", tier);
+  } catch (error) {
+    log("quota_store_error", { message: error instanceof Error ? error.message : String(error) });
+    return busyResponse();
+  }
+  if (!reservation.ok) {
+    return tier === "premium"
+      ? errorResponse(429, "quota_exceeded", "You've listened a lot today. Natural voices come back at midnight.", { quota: describeQuota(reservation.usage, tier) })
+      : errorResponse(403, "premium_required", "This is part of Echoknot Premium.", { quota: describeQuota(reservation.usage, tier) });
+  }
+  const refund = async (reason) => {
+    log("refund", { route: "speak", reason });
+    try {
+      await refundCredit(store, uid, day, "speak");
+    } catch (error) {
+      log("refund_failed", { message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  const breaker = await takeGlobalBudget(store, settings, { nowMs, log, budget: "speech", dailyLimit: settings.speechDailyLimit });
+  if (breaker) {
+    await refund("breaker");
+    return breaker;
+  }
+
+  const spoken = synthesize ? await synthesize(input) : { ok: false, busy: false };
+  if (!spoken.ok) {
+    await refund(spoken.busy ? "upstream_busy" : "upstream_error");
+    return spoken.busy ? busyResponse() : errorResponse(502, "unavailable", "Natural voices are unavailable right now.");
+  }
+  const reply = { audio: spoken.audio.toString("base64"), marks: spoken.marks };
+  try {
+    await store.setJSON(cacheKey, reply);
+  } catch (error) {
+    log("speech_cache_write_error", { message: error instanceof Error ? error.message : String(error) });
+  }
+  return json(200, { ...reply, quota: describeQuota(reservation.usage, tier) });
 };

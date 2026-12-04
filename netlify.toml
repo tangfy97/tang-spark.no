@@ -1,6 +1,8 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  # The Speech SDK loads optional modules at run time; bundle it as it is.
+  external_node_modules = ["microsoft-cognitiveservices-speech-sdk"]
 
 # kvikkshot-download: old download links go to the GitHub release; the site hosts no installers
 [[redirects]]

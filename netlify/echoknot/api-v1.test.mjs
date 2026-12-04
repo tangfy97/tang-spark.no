@@ -38,6 +38,10 @@ const memoryStore = () => {
   let version = 0;
   return {
     entries,
+    async get(key) {
+      const entry = entries.get(key);
+      return entry ? structuredClone(entry.data) : null;
+    },
     async getWithMetadata(key) {
       const entry = entries.get(key);
       return entry ? { data: structuredClone(entry.data), etag: entry.etag, metadata: {} } : null;
@@ -63,7 +67,7 @@ const ENRICH_OUTPUT = {
   grammar: { partOfSpeech: "Noun", article: "de", pluralForm: "fietsen", paradigm: [{ label: "plural", value: "fietsen" }, { label: "", value: "x" }] },
 };
 
-const setup = ({ upstream = { status: 200, content: JSON.stringify(ENRICH_OUTPUT) }, premium = false, env = {} } = {}) => {
+const setup = ({ upstream = { status: 200, content: JSON.stringify(ENRICH_OUTPUT) }, premium = false, env = {}, speech = { ok: true } } = {}) => {
   upstream = { status: 200, ...upstream };
   const store = memoryStore();
   const prompts = [];
@@ -76,14 +80,20 @@ const setup = ({ upstream = { status: 200, content: JSON.stringify(ENRICH_OUTPUT
     if (upstream.status !== 200 || reply === null) return new Response(JSON.stringify({ error: { message: "nope" } }), { status: upstream.status === 200 ? 500 : upstream.status });
     return new Response(JSON.stringify({ choices: [{ message: { content: reply } }] }));
   };
+  const spoken = [];
+  const synthesize = async (input) => {
+    spoken.push(input);
+    return speech.ok ? { ok: true, audio: Buffer.from("mp3"), marks: [[0, 0, 3]] } : { ok: false, busy: Boolean(speech.busy) };
+  };
   const handler = createApiHandler({
     env: { QWEN_API_KEY: "k", ...env },
     fetchImpl,
     getStore: async () => store,
     verifyPremium: async (jws) => ({ premium: premium && jws === "valid-jws" }),
+    synthesize,
     now: () => NOW_MS,
   });
-  return { handler, store, prompts };
+  return { handler, store, prompts, spoken };
 };
 
 const request = (route, { body, token = idToken(), method = route === "quota" ? "GET" : "POST", headers = {} } = {}) =>
@@ -121,6 +131,7 @@ test("quota starts at the free limits", async () => {
     echo: { used: 0, limit: 10, remaining: 10 },
     practice: { used: 0, limit: 0, remaining: 0 },
     check: { used: 0, limit: 0, remaining: 0 },
+    speak: { used: 0, limit: 5, remaining: 5 },
   });
 });
 
@@ -415,4 +426,54 @@ test("a check needs a word and a sentence of at most 300 characters", () => {
   assert.equal(validateCheckInput({ ...checkBody, sentence: "x".repeat(301) }).ok, false);
   assert.equal(validateCheckInput({ ...checkBody, word: "" }).ok, false);
   assert.equal(validateCheckInput(checkBody).ok, true);
+});
+
+// MARK: speak
+
+const speakBody = { text: "Wat gezellig dat je langskomt!", voice: "nl-NL-FennaNeural" };
+
+test("speak reads text with an allowed voice and returns audio with word times", async () => {
+  const { handler, spoken } = setup({ premium: true });
+  const response = await handler(request("speak", { body: speakBody, headers: premiumHeaders }));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(Buffer.from(body.audio, "base64").toString(), "mp3");
+  assert.deepEqual(body.marks, [[0, 0, 3]]);
+  assert.equal(body.quota.speak.used, 1);
+  assert.deepEqual(spoken, [speakBody]);
+});
+
+test("speak rejects unknown voices, empty and overlong text", async () => {
+  const { handler, spoken } = setup({ premium: true });
+  for (const body of [{ ...speakBody, voice: "en-US-Nope" }, { ...speakBody, text: "  " }, { ...speakBody, text: "a".repeat(2001) }]) {
+    assert.equal((await handler(request("speak", { body, headers: premiumHeaders }))).status, 400);
+  }
+  assert.equal(spoken.length, 0);
+});
+
+test("a cached reading costs no credit, for anyone", async () => {
+  const { handler, spoken } = setup({ premium: true });
+  await handler(request("speak", { body: speakBody, headers: premiumHeaders }));
+  const again = await handler(request("speak", { body: { ...speakBody, text: "  Wat gezellig dat je   langskomt! " } }));
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).marks.length, 1);
+  assert.equal(spoken.length, 1);
+});
+
+test("free gets a few readings for the preview, then Premium is required", async () => {
+  const { handler } = setup();
+  for (let index = 0; index < 5; index += 1) {
+    assert.equal((await handler(request("speak", { body: { ...speakBody, text: `Zin ${index}` } }))).status, 200);
+  }
+  const response = await handler(request("speak", { body: { ...speakBody, text: "Nog een" } }));
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error.code, "premium_required");
+});
+
+test("a failed reading gives the credit back", async () => {
+  const { handler, store } = setup({ premium: true, speech: { ok: false } });
+  const response = await handler(request("speak", { body: speakBody, headers: premiumHeaders }));
+  assert.equal(response.status, 502);
+  const usage = [...store.entries.entries()].find(([key]) => key.startsWith("quota/"))?.[1].data;
+  assert.equal(usage.speak, 0);
 });

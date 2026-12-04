@@ -6,6 +6,7 @@
   },
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0",
-    "@netlify/blobs": "^11.1.12"
+    "@netlify/blobs": "^11.1.12",
+    "microsoft-cognitiveservices-speech-sdk": "^1.53.0"
   }
 }

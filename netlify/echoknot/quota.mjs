@@ -1,12 +1,13 @@
 // enrich: quick fills (meaning, example). full: full entries (grammar, phrases, origin).
 // practice: recall exercises. check: sentence checks. Both are Premium only.
+// speak: natural-voice readings that weren't cached yet; free gets a few for the paywall's preview.
 // Keep in step with the app's AILimits.
 export const LIMITS = {
-  free: { enrich: 30, full: 5, echo: 10, practice: 0, check: 0 },
-  premium: { enrich: 200, full: 200, echo: 30, practice: 30, check: 100 },
+  free: { enrich: 30, full: 5, echo: 10, practice: 0, check: 0, speak: 5 },
+  premium: { enrich: 200, full: 200, echo: 30, practice: 30, check: 100, speak: 400 },
 };
 
-export const QUOTA_KINDS = ["enrich", "full", "echo", "practice", "check"];
+export const QUOTA_KINDS = ["enrich", "full", "echo", "practice", "check", "speak"];
 
 /**
  * The user's local calendar day. An unknown time zone falls back to UTC. Because every
